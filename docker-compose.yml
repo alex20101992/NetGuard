@@ -1,0 +1,79 @@
+# NetGuard – server (API + dashboard) + PostgreSQL
+#
+#   1. Configurare automată:   ./setup.sh   (Linux)   sau   .\setup.ps1   (Windows, PowerShell)
+#      sau manual: copiază .env.example în .env și completează valorile.
+#   2. Pornire:                docker compose up -d --build
+#   3. Dashboard:              https://<SERVER_IP>:8443   (utilizator: admin, parola din .env)
+#   4. Agenții Windows se conectează la https://<SERVER_IP>:5443
+#
+# Detalii: README.md și docs/INSTALL-SERVER.md
+
+name: netguard
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: netguard
+      POSTGRES_USER: netguard
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Setează POSTGRES_PASSWORD în .env}
+      TZ: ${TZ:-UTC}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U netguard -d netguard"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    # Baza de date nu e expusă în rețea: doar serverul NetGuard o folosește (rețeaua internă a compose).
+
+  server:
+    build: .
+    image: netguard-server:latest
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      # Dashboard-ul (HTTPS – cookie-urile de autentificare sunt doar „Secure”)
+      Urls: https://0.0.0.0:8443
+      # Endpoint-ul agenților (HTTPS + certificate de client / mTLS)
+      NetGuard__Tls__AgentUrl: https://0.0.0.0:5443
+      NetGuard__Tls__RequireAgentCertificate: ${REQUIRE_AGENT_CERTIFICATE:-false}
+      # IP-ul real al calculatorului (și numele lui) intră în certificatul HTTPS al serverului
+      NetGuard__Tls__Hostnames__0: ${SERVER_IP:?Setează SERVER_IP în .env}
+      NetGuard__Tls__Hostnames__1: ${SERVER_NAME:-netguard}
+      NetGuard__PublicUrl: https://${SERVER_IP}:8443
+      NetGuard__Database__Provider: Postgres
+      NetGuard__Database__ConnectionString: Host=db;Port=5432;Database=netguard;Username=netguard;Password=${POSTGRES_PASSWORD}
+      NetGuard__EnrollmentToken: ${ENROLLMENT_TOKEN:?Setează ENROLLMENT_TOKEN în .env}
+      NetGuard__InitialAdminPassword: ${ADMIN_PASSWORD:?Setează ADMIN_PASSWORD în .env}
+      NetGuard__RetentionDays: ${RETENTION_DAYS:-30}
+      NetGuard__GeoIp__Enabled: ${GEOIP_ENABLED:-true}
+      NetGuard__ThreatIntel__Enabled: ${THREATINTEL_ENABLED:-true}
+      NetGuard__Categories__Enabled: ${CATEGORIES_ENABLED:-true}
+      TZ: ${TZ:-UTC}
+    ports:
+      - "${DASHBOARD_PORT:-8443}:8443"
+      - "${AGENT_PORT:-5443}:5443"
+    volumes:
+      - keys:/app/keys
+      - geoip:/app/geoip
+      - categories:/app/categories
+      - threatintel:/app/threatintel
+    healthcheck:
+      # Imaginea aspnet nu are curl: verificăm că portul HTTPS răspunde
+      test: ["CMD-SHELL", "bash -c '</dev/tcp/127.0.0.1/8443' || exit 1"]
+      interval: 15s
+      timeout: 5s
+      start_period: 40s
+      retries: 5
+
+volumes:
+  pgdata:      # baza de date PostgreSQL
+  keys:        # CA internă, certificat HTTPS, cheia de semnare a politicilor – FACE BACKUP!
+  geoip:
+  categories:
+  threatintel:

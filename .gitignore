@@ -1,0 +1,32 @@
+# Build
+bin/
+obj/
+publish/
+node_modules/
+.vs/
+*.user
+
+# Generat: dashboard-ul compilat, extensia semnată
+src/NetGuard.Server/wwwroot/
+dashboard/public/ext/
+
+# Date locale ale serverului (NU se publică)
+*.db
+*.db-shm
+*.db-wal
+src/NetGuard.Server/keys/
+src/NetGuard.Server/geoip/
+src/NetGuard.Server/categories/
+src/NetGuard.Server/threatintel/
+
+# Secrete
+.env
+extension-key/
+*.pem
+*.pfx
+
+# Copia pentru GitHub
+github-release/
+
+# Lista locală de cuvinte private (verificarea copiei pentru GitHub)
+.release-private.txt

@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  NetGuard Agent – pachet MSI per-mașină, pentru distribuire prin GPO / Intune / SCCM.
+
+  Instalare silențioasă:
+    msiexec /i NetGuardAgent.msi /qn SERVERURL=https://netguard.firma.ro:5443 ENROLLMENTTOKEN=<token> SERVERCASHA256=<amprenta CA>
+
+  • Configurarea e scrisă în HKLM\SOFTWARE\NetGuard\Agent, cu acces doar pentru SYSTEM și Administratori
+    (token-ul de înrolare nu e vizibil utilizatorilor obișnuiți).
+  • Serviciul NetGuardAgent rulează ca LocalSystem, pornire automată, repornire automată la căderi.
+  • La dezinstalare: serviciul e oprit, apoi NetGuard.Agent.exe cu parametrul de curățare (ca SYSTEM) elimină filtrele WFP,
+    regulile de firewall, secțiunea din hosts, regula NRPT și politicile de browser.
+  • La upgrade, parametrii neprecizați sunt preluați din instalarea existentă.
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
+  <Package Name="NetGuard Agent"
+           Manufacturer="NetGuard"
+           Version="$(var.Version)"
+           UpgradeCode="7d4b5a7e-2c1f-4f6e-9b8a-3e5d1c0a9f42"
+           Scope="perMachine"
+           InstallerVersion="500"
+           Compressed="yes">
+    <SummaryInformation Description="NetGuard Agent - monitorizare si control trafic de retea" />
+    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="O versiune mai noua a NetGuard Agent este deja instalata." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <!-- Parametri de instalare (preluați din instalarea anterioară dacă lipsesc) -->
+    <Property Id="SERVERURL" Secure="yes" />
+    <Property Id="ENROLLMENTTOKEN" Secure="yes" Hidden="yes" />
+    <Property Id="SERVERCASHA256" Secure="yes" />
+    <Property Id="SERVERCERTSHA256" Secure="yes" />
+    <Property Id="SAVED_SERVERURL">
+      <RegistrySearch Id="SavedServerUrl" Root="HKLM" Key="SOFTWARE\NetGuard\Agent" Name="ServerUrl" Type="raw" Bitness="always64" />
+    </Property>
+    <Property Id="SAVED_ENROLLMENTTOKEN" Hidden="yes">
+      <RegistrySearch Id="SavedToken" Root="HKLM" Key="SOFTWARE\NetGuard\Agent" Name="EnrollmentToken" Type="raw" Bitness="always64" />
+    </Property>
+    <Property Id="SAVED_SERVERCASHA256">
+      <RegistrySearch Id="SavedCa" Root="HKLM" Key="SOFTWARE\NetGuard\Agent" Name="ServerCaSha256" Type="raw" Bitness="always64" />
+    </Property>
+    <Property Id="SAVED_SERVERCERTSHA256">
+      <RegistrySearch Id="SavedCert" Root="HKLM" Key="SOFTWARE\NetGuard\Agent" Name="ServerCertSha256" Type="raw" Bitness="always64" />
+    </Property>
+    <SetProperty Id="SERVERURL" Value="[SAVED_SERVERURL]" After="AppSearch" Sequence="both" Condition="NOT SERVERURL AND SAVED_SERVERURL" />
+    <SetProperty Id="ENROLLMENTTOKEN" Value="[SAVED_ENROLLMENTTOKEN]" After="AppSearch" Sequence="both" Condition="NOT ENROLLMENTTOKEN AND SAVED_ENROLLMENTTOKEN" />
+    <SetProperty Id="SERVERCASHA256" Value="[SAVED_SERVERCASHA256]" After="AppSearch" Sequence="both" Condition="NOT SERVERCASHA256 AND SAVED_SERVERCASHA256" />
+    <SetProperty Id="SERVERCERTSHA256" Value="[SAVED_SERVERCERTSHA256]" After="AppSearch" Sequence="both" Condition="NOT SERVERCERTSHA256 AND SAVED_SERVERCERTSHA256" />
+
+    <Launch Condition="Installed OR SERVERURL OR SAVED_SERVERURL"
+            Message="Parametrul SERVERURL este obligatoriu, ex.: msiexec /i NetGuardAgent.msi SERVERURL=https://netguard.firma.ro:5443 ENROLLMENTTOKEN=..." />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="CompanyFolder" Name="NetGuard">
+        <Directory Id="INSTALLFOLDER" Name="Agent" />
+      </Directory>
+    </StandardDirectory>
+
+    <ComponentGroup Id="AgentComponents" Directory="INSTALLFOLDER">
+      <Component Id="AgentExe" Bitness="always64">
+        <File Id="AgentExeFile" Source="$(var.AgentDir)NetGuard.Agent.exe" KeyPath="yes" />
+        <ServiceInstall Id="AgentService"
+                        Name="NetGuardAgent"
+                        DisplayName="NetGuard Agent"
+                        Description="Monitorizarea si controlul traficului de retea, administrat central de serverul NetGuard."
+                        Type="ownProcess"
+                        Start="auto"
+                        ErrorControl="normal"
+                        Account="LocalSystem"
+                        Vital="yes">
+          <util:ServiceConfig FirstFailureActionType="restart"
+                              SecondFailureActionType="restart"
+                              ThirdFailureActionType="restart"
+                              RestartServiceDelayInSeconds="10"
+                              ResetPeriodInDays="1" />
+        </ServiceInstall>
+        <ServiceControl Id="AgentServiceControl" Name="NetGuardAgent" Start="install" Stop="both" Remove="uninstall" Wait="yes" />
+      </Component>
+
+      <Component Id="AgentSettings" Bitness="always64">
+        <File Id="AgentSettingsFile" Source="$(var.AgentDir)appsettings.json" KeyPath="yes" />
+      </Component>
+
+      <Component Id="AgentConfig" Bitness="always64" Guid="b1c6a1e2-5f3d-4a7b-8c9e-0d2f4e6a8b13">
+        <!-- ACL-ul cheii (doar SYSTEM și Administratori) e impus de agent la fiecare pornire -->
+        <RegistryKey Root="HKLM" Key="SOFTWARE\NetGuard\Agent">
+          <RegistryValue Name="ServerUrl" Type="string" Value="[SERVERURL]" KeyPath="yes" />
+          <RegistryValue Name="EnrollmentToken" Type="string" Value="[ENROLLMENTTOKEN]" />
+          <RegistryValue Name="ServerCaSha256" Type="string" Value="[SERVERCASHA256]" />
+          <RegistryValue Name="ServerCertSha256" Type="string" Value="[SERVERCERTSHA256]" />
+        </RegistryKey>
+      </Component>
+    </ComponentGroup>
+
+    <Feature Id="Main" Title="NetGuard Agent" Level="1">
+      <ComponentGroupRef Id="AgentComponents" />
+    </Feature>
+
+    <!-- Dezinstalare: curățarea regulilor aplicate pe stație, ca SYSTEM, după oprirea serviciului -->
+    <CustomAction Id="CleanupAgent" FileRef="AgentExeFile" ExeCommand="--cleanup"
+                  Execute="deferred" Impersonate="no" Return="ignore" />
+    <InstallExecuteSequence>
+      <Custom Action="CleanupAgent" After="StopServices"
+              Condition="REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+    </InstallExecuteSequence>
+  </Package>
+</Wix>

@@ -1,0 +1,24 @@
+{
+  "type": "object",
+  "properties": {
+    "agentUrl": {
+      "type": "string",
+      "description": "Adresa local\u0103 a agentului NetGuard"
+    },
+    "token": {
+      "type": "string",
+      "description": "Tokenul agentului"
+    },
+    "waitSeconds": {
+      "type": "integer",
+      "description": "C\u00e2t se a\u0219teapt\u0103 verdictul"
+    },
+    "failClosed": {
+      "type": "integer",
+      "description": "1 = linkul neverificat la timp e blocat"
+    },
+    "netguardManaged": {
+      "type": "integer"
+    }
+  }
+}

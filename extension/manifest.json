@@ -1,0 +1,35 @@
+{
+  "manifest_version": 3,
+  "name": "NetGuard – verificarea linkurilor",
+  "short_name": "NetGuard",
+  "description": "Verifică fiecare link nou și fiecare descărcare înainte de deschidere (baza NetGuard + VirusTotal) și blochează paginile și fișierele periculoase.",
+  "version": "1.2.0",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA3L6K8ymZu+QWI0cecocaPRWAlNsBeDNjlX13uh61KSKMdrXP0ehRswMJuNa71inqfImd0sPbqVm9RuNGiIvWgKPeY5c323/L50xIXhR67bvWnz4w1J8R5PlG19jrNQyKz1KjQtVYkomg8mPSZkW3USzfE9rXzTbE7Wv+zEt2F6CkFsAgXyckdNHukEDvPVKpSpHPx0jJ+LUaJfQphp9WZMdjsYkfdGsOSPWCi2bjYMt6qx0Bkx2ilhzv3mCcIQmLwgRe3+k8Xo7hq762S/JRQgB+P9OdYSsJ5rgHoDTbz9BT+DrPabhOkKrgpa23cc4G7hTsTkLMrBu4CXqWEuCvLwIDAQAB",
+  "minimum_chrome_version": "110",
+  "permissions": [
+    "webNavigation",
+    "tabs",
+    "storage",
+    "downloads"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "storage": {
+    "managed_schema": "schema.json"
+  },
+  "action": {
+    "default_title": "NetGuard",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/16.png",
+      "48": "icons/48.png",
+      "128": "icons/128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/16.png",
+    "48": "icons/48.png",
+    "128": "icons/128.png"
+  }
+}

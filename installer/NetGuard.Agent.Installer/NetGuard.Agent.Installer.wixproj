@@ -1,0 +1,25 @@
+﻿<Project Sdk="WixToolset.Sdk/5.0.2">
+  <!--
+    Installer MSI pentru agentul NetGuard (x64).
+    Construire:  dotnet build installer/NetGuard.Agent.Installer -c Release
+    Rezultat:    installer/NetGuard.Agent.Installer/bin/x64/Release/NetGuardAgent.msi
+    Agentul e publicat automat (self-contained, un singur exe) înainte de construirea MSI-ului.
+  -->
+  <PropertyGroup>
+    <OutputName>NetGuardAgent</OutputName>
+    <Platform Condition="'$(Platform)' == '' Or '$(Platform)' == 'AnyCPU'">x64</Platform>
+    <InstallerPlatform>x64</InstallerPlatform>
+    <AgentVersion Condition="'$(AgentVersion)' == ''">0.11.1</AgentVersion>
+    <AgentPublishDir>$(MSBuildProjectDirectory)\obj\agent\</AgentPublishDir>
+    <DefineConstants>Version=$(AgentVersion);AgentDir=$(AgentPublishDir)</DefineConstants>
+    <SuppressValidation>false</SuppressValidation>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="WixToolset.Util.wixext" Version="5.0.2" />
+  </ItemGroup>
+
+  <Target Name="PublishAgent" BeforeTargets="BeforeBuild">
+    <Exec Command="dotnet publish &quot;$(MSBuildProjectDirectory)\..\..\src\NetGuard.Agent\NetGuard.Agent.csproj&quot; -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:Version=$(AgentVersion) -o &quot;$(AgentPublishDir)&quot;" />
+  </Target>
+</Project>
