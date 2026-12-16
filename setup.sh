@@ -75,6 +75,9 @@ for i in $(seq 1 90); do
 done
 
 CA_SHA=$(curl -fsk "https://127.0.0.1:$AGENT/api/agent/ca" | sha256sum | awk '{print toupper($1)}')
+# Depozitul GitHub din care stațiile descarcă agentul (din „git remote”, altfel proiectul original)
+REPO=$(git remote get-url origin 2>/dev/null | sed -E 's#^.*github\.com[:/]##; s#\.git$##')
+[ -z "$REPO" ] && REPO="alex20101992/NetGuard"
 cat <<MSG
 
 =======================================================================
@@ -88,7 +91,12 @@ cat <<MSG
  Agenți:      https://$SERVER_IP:$AGENT
  Amprenta CA: $CA_SHA
 
- Instalare agent pe o stație Windows (PowerShell / cmd ca administrator):
+ Instalare agent pe o stație Windows – PowerShell deschis CA ADMINISTRATOR pe stație, o singură comandă
+ (descarcă agentul din GitHub Releases, verifică serverul și instalează; stația NU are nevoie de .NET):
+
+   [Net.ServicePointManager]::SecurityProtocol='Tls12'; & ([scriptblock]::Create((irm https://github.com/$REPO/releases/latest/download/install-netguard-agent.ps1))) -ServerUrl https://$SERVER_IP:$AGENT -EnrollmentToken $ENROLLMENT_TOKEN -ServerCaSha256 $CA_SHA
+
+ Fără internet pe stație (NetGuardAgent.msi copiat pe stick / partajare), cmd ca administrator:
    msiexec /i NetGuardAgent.msi /qn SERVERURL=https://$SERVER_IP:$AGENT ENROLLMENTTOKEN=$ENROLLMENT_TOKEN SERVERCASHA256=$CA_SHA
 
  Firewall: permite porturile TCP $DASH și $AGENT pe acest calculator

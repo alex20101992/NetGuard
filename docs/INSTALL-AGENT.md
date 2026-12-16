@@ -3,101 +3,132 @@
 Agentul rulează ca serviciu Windows (`NetGuardAgent`, cont LocalSystem, pornire automată, repornire la eșec). Trimite
 serverului telemetria și aplică politicile primite (firewall WFP, filtru DNS local, blocarea aplicațiilor etc.).
 
-**Cerințe**: Windows 10 / 11 sau Windows Server 2016+, x64. Stația trebuie să ajungă la serverul NetGuard pe TCP 5443.
+**Cerințe pe stație**: Windows 10 / 11 sau Windows Server 2016+, x64, un cont de administrator, acces la serverul NetGuard
+pe TCP 5443. **Nu e nevoie de .NET, Visual Studio sau de codul sursă**: agentul e „self-contained” (un singur exe, cu tot
+ce îi trebuie), împachetat într-un installer MSI publicat în
+[GitHub Releases](https://github.com/alex20101992/NetGuard/releases).
 
-## 1. Construirea installer-ului (o singură dată)
+## 1. Datele de conectare
 
-Pe un PC Windows cu [.NET SDK 10](https://dotnet.microsoft.com/download):
+Le afișează `setup.sh` / `setup.ps1` la finalul instalării serverului (cu tot cu comanda gata completată), sau le găsești
+în dashboard:
+
+| Parametru | Valoare | De unde |
+|---|---|---|
+| Adresa serverului | `https://<IP-server>:5443` | IP-ul calculatorului pe care rulează serverul |
+| Tokenul de înrolare | un șir lung | `.env` → `ENROLLMENT_TOKEN`, sau dashboard → *Setări → Token de înrolare* |
+| Amprenta CA | 64 de caractere (0-9, A-F) | dashboard → *Integrări → mTLS* |
+
+Amprenta CA face ca agentul să accepte **doar** serverul tău – un server fals din rețea e refuzat.
+
+## 2. Instalare pe o stație – o singură comandă (recomandat)
+
+1. Pe stație: **Start** → scrie `PowerShell` → clic dreapta pe *Windows PowerShell* → **Run as administrator**.
+2. Lipește comanda (cu datele tale) și apasă Enter:
 
 ```powershell
-cd NetGuard
-.\scripts\build-agent.ps1
+[Net.ServicePointManager]::SecurityProtocol='Tls12'; & ([scriptblock]::Create((irm https://github.com/alex20101992/NetGuard/releases/latest/download/install-netguard-agent.ps1))) -ServerUrl https://192.168.1.10:5443 -EnrollmentToken <token> -ServerCaSha256 <amprenta-CA>
 ```
 
-Rezultat:
-- `publish\NetGuardAgent.msi` – installer-ul pentru stații (WiX 5 se descarcă automat la prima construire);
-- `publish\agent\NetGuard.Agent.exe` – agentul (pentru instalarea cu script, fără MSI).
+Ce face scriptul [`install-netguard-agent.ps1`](../scripts/install-netguard-agent.ps1), pas cu pas:
 
-> Recomandat în producție: semnează MSI-ul și exe-ul cu certificatul de *code signing* al organizației
-> (`signtool sign /fd SHA256 /a /tr http://timestamp.digicert.com /td SHA256 publish\NetGuardAgent.msi`).
-> Nesemnate, SmartScreen sau antivirusul pot avertiza.
-
-## 2. Datele necesare
-
-| Parametru MSI | De unde îl iei |
+| Pas | Detalii |
 |---|---|
-| `SERVERURL` | `https://<IP-server>:5443` (afișat de `setup.sh` / `setup.ps1`) |
-| `ENROLLMENTTOKEN` | `.env` → `ENROLLMENT_TOKEN`, sau dashboard → *Setări → Token de înrolare* |
-| `SERVERCASHA256` | Amprenta CA afișată de setup, sau dashboard → *Integrări → mTLS* |
+| Verifică stația | drepturi de administrator, Windows pe 64 de biți |
+| Verifică datele | adresa (adaugă singur `https://` și portul 5443 dacă lipsesc), tokenul, amprenta (acceptă și forma `AA:BB:…`) |
+| Verifică serverul | portul e accesibil; **amprenta CA a serverului = cea dată** (altfel se oprește) |
+| Descarcă agentul | `NetGuardAgent.msi` din ultimul Release, apoi îi verifică amprenta SHA-256 (fișierul `.sha256` din Release) |
+| Instalează | `msiexec` silențios cu datele de conectare (tokenul nu apare în jurnal), jurnal în `%TEMP%\NetGuardInstall` |
+| Confirmă | așteaptă pornirea serviciului `NetGuardAgent` și afișează mesajele agentului (înrolare, erori) |
 
-Amprenta CA face ca agentul să accepte **doar** serverul tău (protecție împotriva unui server fals în rețea).
+Opțiuni utile (se adaugă la sfârșitul comenzii):
 
-## 3. Instalare
+| Opțiune | Efect |
+|---|---|
+| `-DryRun` | face toate verificările (server, amprentă, descărcare), **fără să instaleze** – bun pentru un test înainte |
+| `-Version 0.11.1` | instalează o anumită versiune, nu ultima |
+| `-MsiPath C:\Kit\NetGuardAgent.msi` | folosește un MSI local, nu îl descarcă |
+| `-MsiUrl http://server/NetGuardAgent.msi` | descarcă MSI-ul din altă parte (ex. o partajare web internă) |
+| `-Uninstall` | dezinstalează agentul |
 
-### O stație (manual)
+> Descărcarea de pe GitHub funcționează doar dacă depozitul e **public**. Pentru un depozit privat sau stații fără
+> internet, folosește varianta 3.
 
-Copiază `NetGuardAgent.msi` pe stație și rulează în **cmd / PowerShell ca administrator**:
+### Instalare la distanță, din PowerShell (mai multe stații)
+
+Din calculatorul administratorului, pe stațiile cu PowerShell Remoting (WinRM) activ în domeniu:
 
 ```powershell
-msiexec /i NetGuardAgent.msi /qn SERVERURL=https://192.168.1.10:5443 ENROLLMENTTOKEN=<token> SERVERCASHA256=<amprenta>
+$stații = "PC-01", "PC-02", "PC-03"
+Invoke-Command -ComputerName $stații -ScriptBlock {
+    [Net.ServicePointManager]::SecurityProtocol = 'Tls12'
+    & ([scriptblock]::Create((irm https://github.com/alex20101992/NetGuard/releases/latest/download/install-netguard-agent.ps1))) `
+        -ServerUrl https://192.168.1.10:5443 -EnrollmentToken <token> -ServerCaSha256 <amprenta-CA>
+}
 ```
 
-Cu jurnal de instalare (pentru depanare): adaugă `/l*v C:\Windows\Temp\netguard-install.log`.
+## 3. Stație fără internet (MSI pe stick sau partajare)
 
-### Multe stații: GPO (Active Directory)
-
-1. Pune MSI-ul pe o partajare citibilă de calculatoare: `\\server\share\NetGuardAgent.msi`.
-2. Creează un fișier de transformare (`.mst`) cu proprietățile de mai sus (ex. cu Orca) **sau** folosește un script de
-   pornire (*Computer Configuration → Policies → Windows Settings → Scripts → Startup*):
-   ```bat
-   msiexec /i \\server\share\NetGuardAgent.msi /qn SERVERURL=https://192.168.1.10:5443 ENROLLMENTTOKEN=<token> SERVERCASHA256=<amprenta>
+1. De pe un calculator cu internet, descarcă din [Releases](https://github.com/alex20101992/NetGuard/releases) fișierele
+   `NetGuardAgent.msi`, `NetGuardAgent.msi.sha256` și `install-netguard-agent.ps1`.
+2. Copiază-le pe stație (sau pe o partajare din rețea).
+3. Pe stație, PowerShell ca administrator, în dosarul cu fișierele:
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\install-netguard-agent.ps1 -MsiPath .\NetGuardAgent.msi -ServerUrl https://192.168.1.10:5443 -EnrollmentToken <token> -ServerCaSha256 <amprenta-CA>
    ```
-3. Stațiile instalează agentul la următoarea repornire.
+   sau direct cu `msiexec` (cmd ca administrator):
+   ```bat
+   msiexec /i NetGuardAgent.msi /qn SERVERURL=https://192.168.1.10:5443 ENROLLMENTTOKEN=<token> SERVERCASHA256=<amprenta-CA>
+   ```
 
-### Multe stații: Intune / alt MDM
+## 4. Multe stații: GPO sau Intune
 
-Aplicație *Line-of-business* (MSI) cu argumentele de linie de comandă:
-`/qn SERVERURL=https://<IP>:5443 ENROLLMENTTOKEN=<token> SERVERCASHA256=<amprenta>`.
+**GPO (Active Directory)**
+1. Pune `NetGuardAgent.msi` pe o partajare citibilă de calculatoare: `\\server\share\NetGuardAgent.msi`.
+2. *Computer Configuration → Policies → Windows Settings → Scripts → Startup*, un script `.bat`:
+   ```bat
+   msiexec /i \\server\share\NetGuardAgent.msi /qn SERVERURL=https://192.168.1.10:5443 ENROLLMENTTOKEN=<token> SERVERCASHA256=<amprenta-CA>
+   ```
+3. Stațiile instalează agentul la următoarea repornire (o instalare existentă e doar actualizată).
 
-### Fără MSI (script)
+**Intune / alt MDM**: aplicație *Line-of-business* (MSI), argumente:
+`/qn SERVERURL=https://<IP>:5443 ENROLLMENTTOKEN=<token> SERVERCASHA256=<amprenta-CA>`.
 
-```powershell
-# PowerShell ca administrator, din dosarul proiectului (după build-agent.ps1 -NoMsi)
-.\scripts\install-agent.ps1 -ServerUrl https://192.168.1.10:5443 -EnrollmentToken <token> -ServerCaSha256 <amprenta>
-```
+## 5. Verificare
 
-## 4. Verificare
-
-- În dashboard, *Stații*: stația apare în câteva secunde, online, cu versiunea agentului.
+- Dashboard → *Stații*: stația apare în câteva secunde, online, cu versiunea agentului.
 - Pe stație: `Get-Service NetGuardAgent` → *Running*.
-- Probleme: *Event Viewer → Windows Logs → Application*, sursa **NetGuard**.
+- Mesajele agentului: *Event Viewer → Windows Logs → Application*, sursa **NetGuard**.
 
 | Problemă | Ce verifici |
 |---|---|
-| Stația nu apare | `Test-NetConnection <IP-server> -Port 5443`; firewall-ul serverului; `SERVERURL` cu `https://` și portul 5443 |
-| „Amprenta CA nu corespunde” | `SERVERCASHA256` copiat greșit sau serverul a fost reinstalat (CA nouă) |
-| „Token invalid” | Tokenul a fost regenerat în dashboard: folosește-l pe cel curent |
-| Agentul a fost înrolat, apoi serverul reinstalat de la zero | Reinstalează agentul cu datele noi (identitatea veche nu mai e validă) |
+| „Serverul nu răspunde” | IP-ul serverului, că rulează (`docker compose ps`), firewall-ul serverului pe 5443; din stație: `Test-NetConnection <IP> -Port 5443` |
+| „Amprenta CA NU corespunde” | Amprenta copiată greșit, serverul a fost reinstalat (CA nouă) sau adresa e a altui server |
+| „Descărcarea a eșuat” | Stația are internet? Depozitul e public și are un Release? Altfel varianta 3 (`-MsiPath`) |
+| „Ruleaza PowerShell CA ADMINISTRATOR” | Deschide PowerShell cu *Run as administrator* |
+| „irm nu e recunoscut” / eroare TLS | Windows foarte vechi: copiază fișierele și folosește varianta 3 |
+| Stația nu apare în dashboard, serviciul rulează | Tokenul a fost regenerat între timp → reinstalează cu tokenul curent; vezi Event Viewer (sursa NetGuard) |
+| Execuția scripturilor e blocată | Comanda cu `irm` nu e afectată; pentru fișier folosește `powershell -ExecutionPolicy Bypass -File …` |
 
-## 5. După înrolarea tuturor stațiilor
+## 6. După înrolarea tuturor stațiilor
 
-- În `.env`: `REQUIRE_AGENT_CERTIFICATE=true`, apoi `docker compose up -d` – serverul acceptă doar agenți cu certificatul
-  emis de CA internă (mTLS complet).
-- Poți regenera tokenul de înrolare (*Setări*): agenții înrolați nu sunt afectați.
+- În `.env` pe server: `REQUIRE_AGENT_CERTIFICATE=true`, apoi `docker compose up -d` – serverul acceptă doar agenții cu
+  certificatul emis de CA internă (mTLS complet).
+- Poți regenera tokenul de înrolare (*Setări*): agenții deja înrolați nu sunt afectați.
 
 ## Actualizarea agentului
 
-Construiește MSI-ul nou (`build-agent.ps1`) și instalează-l peste cel vechi (aceeași comandă `msiexec /i`, parametrii pot
-lipsi – sunt păstrați de la instalarea anterioară). Identitatea și certificatul stației se păstrează.
+Rulează din nou aceeași comandă de instalare: ia ultima versiune din Releases și o instalează peste cea veche. Datele de
+conectare, identitatea și certificatul stației se păstrează. (Cu `msiexec /i` parametrii pot lipsi la actualizare.)
 
 ## Dezinstalare
 
 ```powershell
-msiexec /x NetGuardAgent.msi /qn
+& ([scriptblock]::Create((irm https://github.com/alex20101992/NetGuard/releases/latest/download/install-netguard-agent.ps1))) -Uninstall
 ```
+sau `msiexec /x NetGuardAgent.msi /qn`, sau *Setări Windows → Aplicații → NetGuard Agent → Dezinstalare*.
 Dezinstalarea oprește serviciul și elimină tot ce a configurat agentul (filtre WFP, filtrul DNS, regulile de blocare a
-programelor, politicile de browser). Fără MSI: `.\scripts\uninstall-agent.ps1`. În dashboard, stația se poate apoi
-**revoca** (*Stații → stația → Revocă*).
+programelor, politicile de browser). În dashboard, stația se poate apoi **revoca** (*Stații → stația → Revocă*).
 
 ## Ce modifică agentul pe stație
 
@@ -109,3 +140,27 @@ programelor, politicile de browser). Fără MSI: `.\scripts\uninstall-agent.ps1`
   Policies (execuție interzisă în dosare), carantina descărcărilor periculoase (`%ProgramData%\NetGuard\quarantine`).
 
 Datele agentului: `%ProgramData%\NetGuard` (acces doar SYSTEM și Administrators).
+
+---
+
+## Pentru întreținătorul proiectului: publicarea unei versiuni noi a agentului
+
+MSI-ul din Releases e construit automat de GitHub Actions ([`.github/workflows/release-agent.yml`](../.github/workflows/release-agent.yml))
+pe o mașină Windows a GitHub – nu e nevoie de nimic instalat local.
+
+1. Actualizează versiunea în `src/NetGuard.Agent/NetGuard.Agent.csproj` (`<Version>`), fă commit și push.
+2. Creează un tag cu aceeași versiune și trimite-l:
+   ```bash
+   git tag v0.11.1
+   git push origin v0.11.1
+   ```
+   (sau: GitHub → *Actions* → *Release agent* → *Run workflow*, cu versiunea).
+3. În ~5 minute apare Release-ul `v0.11.1` cu `NetGuardAgent.msi`, `NetGuardAgent.msi.sha256`,
+   `NetGuard.Agent-win-x64.zip` și `install-netguard-agent.ps1`. Comanda de instalare ia automat ultima versiune.
+
+Construire locală (opțional, pe un PC cu [.NET SDK 10](https://dotnet.microsoft.com/download)):
+`.\scripts\build-agent.ps1` → `publish\NetGuardAgent.msi`.
+
+Recomandat în producție: semnează MSI-ul cu un certificat de *code signing* al organizației
+(`signtool sign /fd SHA256 /a /tr http://timestamp.digicert.com /td SHA256 NetGuardAgent.msi`); nesemnat,
+SmartScreen sau antivirusul pot avertiza. Scriptul de instalare afișează semnătura când există.

@@ -118,6 +118,9 @@ Write-Host " - gata."
 
 $ca = (Invoke-WebRequest "https://127.0.0.1:$agentPort/api/agent/ca" -UseBasicParsing).Content
 $sha = -join ([Security.Cryptography.SHA256]::Create().ComputeHash([byte[]]$ca) | ForEach-Object { $_.ToString("X2") })
+# Depozitul GitHub din care stațiile descarcă agentul (din „git remote”, altfel proiectul original)
+$repo = "alex20101992/NetGuard"
+try { $r = (git remote get-url origin 2>$null); if ($r -match 'github\.com[:/](.+?)(\.git)?$') { $repo = $Matches[1] } } catch { }
 
 Write-Host ""
 Write-Host "=======================================================================" -ForegroundColor Green
@@ -130,6 +133,11 @@ Write-Host ""
 Write-Host " Agenți:      https://$($cfg.SERVER_IP):$agentPort"
 Write-Host " Amprenta CA: $sha"
 Write-Host ""
-Write-Host " Instalare agent pe o stație Windows (PowerShell / cmd ca administrator):"
+Write-Host " Instalare agent pe o stație Windows - PowerShell deschis CA ADMINISTRATOR pe stație, o singură comandă"
+Write-Host " (descarcă agentul din GitHub Releases, verifică serverul și instalează; stația NU are nevoie de .NET):"
+Write-Host ""
+Write-Host "   [Net.ServicePointManager]::SecurityProtocol='Tls12'; & ([scriptblock]::Create((irm https://github.com/$repo/releases/latest/download/install-netguard-agent.ps1))) -ServerUrl https://$($cfg.SERVER_IP):$agentPort -EnrollmentToken $($cfg.ENROLLMENT_TOKEN) -ServerCaSha256 $sha" -ForegroundColor Yellow
+Write-Host ""
+Write-Host " Fără internet pe stație (NetGuardAgent.msi copiat pe stick / partajare), cmd ca administrator:"
 Write-Host "   msiexec /i NetGuardAgent.msi /qn SERVERURL=https://$($cfg.SERVER_IP):$agentPort ENROLLMENTTOKEN=$($cfg.ENROLLMENT_TOKEN) SERVERCASHA256=$sha"
 Write-Host "=======================================================================" -ForegroundColor Green

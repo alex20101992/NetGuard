@@ -1,0 +1,79 @@
+# Construiește agentul NetGuard pentru Windows și îl publică într-un GitHub Release.
+#
+# Pornire:
+#   • automat, la un tag de versiune:   git tag v0.11.1 && git push origin v0.11.1
+#   • manual: GitHub → Actions → „Release agent” → Run workflow (cu versiunea dorită)
+#
+# Rezultat (Releases → ultima versiune):
+#   NetGuardAgent.msi              – installer-ul pentru stații (agentul e self-contained: stațiile NU au nevoie de .NET)
+#   NetGuardAgent.msi.sha256       – amprenta, verificată de scriptul de instalare
+#   NetGuard.Agent-win-x64.zip     – agentul fără installer (pentru scripts/install-agent.ps1)
+#   install-netguard-agent.ps1     – scriptul care instalează agentul pe o stație (descarcă MSI-ul de aici)
+
+name: Release agent
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Versiunea agentului (ex. 0.11.1)"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Versiune
+        id: ver
+        shell: pwsh
+        run: |
+          $v = if ("${{ github.event_name }}" -eq "workflow_dispatch") { "${{ github.event.inputs.version }}" } else { "${{ github.ref_name }}".TrimStart("v") }
+          if ($v -notmatch '^\d+\.\d+\.\d+$') { throw "Versiune invalidă: $v (format: 1.2.3)" }
+          "version=$v" >> $env:GITHUB_OUTPUT
+
+      - name: Agent (self-contained, un singur exe)
+        shell: pwsh
+        run: |
+          dotnet publish src/NetGuard.Agent/NetGuard.Agent.csproj -c Release -r win-x64 --self-contained `
+            -p:PublishSingleFile=true -p:Version=${{ steps.ver.outputs.version }} -o out/agent
+          Compress-Archive -Path out/agent/* -DestinationPath out/NetGuard.Agent-win-x64.zip
+
+      - name: Installer MSI
+        shell: pwsh
+        run: |
+          dotnet build installer/NetGuard.Agent.Installer -c Release -p:AgentVersion=${{ steps.ver.outputs.version }}
+          $msi = Get-ChildItem installer/NetGuard.Agent.Installer/bin -Recurse -Filter NetGuardAgent.msi | Select-Object -First 1
+          Copy-Item $msi.FullName out/NetGuardAgent.msi
+          (Get-FileHash out/NetGuardAgent.msi -Algorithm SHA256).Hash.ToLower() + "  NetGuardAgent.msi" | Set-Content out/NetGuardAgent.msi.sha256 -Encoding ascii
+          Copy-Item scripts/install-netguard-agent.ps1 out/
+
+      - name: GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "v${{ steps.ver.outputs.version }}"
+          $files = "out/NetGuardAgent.msi", "out/NetGuardAgent.msi.sha256", "out/NetGuard.Agent-win-x64.zip", "out/install-netguard-agent.ps1"
+          $notes = @"
+          Agentul NetGuard $tag pentru Windows 10 / 11 / Server 2016+ (x64). Stațiile nu au nevoie de .NET.
+
+          Instalare pe o stație (PowerShell ca administrator) – vezi docs/INSTALL-AGENT.md:
+          ``````powershell
+          [Net.ServicePointManager]::SecurityProtocol = 'Tls12'
+          & ([scriptblock]::Create((irm https://github.com/${{ github.repository }}/releases/latest/download/install-netguard-agent.ps1))) -ServerUrl https://<IP-server>:5443 -EnrollmentToken <token> -ServerCaSha256 <amprenta CA>
+          ``````
+          "@
+          gh release view $tag 2>$null
+          if ($LASTEXITCODE -eq 0) { gh release upload $tag $files --clobber }
+          else { gh release create $tag $files --title "NetGuard Agent $tag" --notes $notes }

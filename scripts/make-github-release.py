@@ -20,7 +20,7 @@ OUT = os.path.join(ROOT, "github-release", "NetGuard")
 INCLUDE = [
     "README.md", "LICENSE", "SECURITY.md", "NetGuard.sln", "Dockerfile", "docker-compose.yml", ".env.example", ".dockerignore",
     ".gitignore", ".gitattributes", "setup.sh", "setup.ps1",
-    "docs", "src/NetGuard.Shared", "src/NetGuard.Server", "src/NetGuard.Agent", "dashboard", "extension",
+    "docs", ".github", "src/NetGuard.Shared", "src/NetGuard.Server", "src/NetGuard.Agent", "dashboard", "extension",
     "installer/NetGuard.Agent.Installer", "scripts",
 ]
 # Dosare excluse oriunde apar

@@ -41,7 +41,7 @@ Lista completă: [docs/FEATURES.md](docs/FEATURES.md).
 |---|---|
 | **Server** | Un calculator din rețeaua locală (Linux recomandat, sau Windows cu Docker Desktop), cu IP fix, **Docker** + **Docker Compose v2**, 2 GB RAM, 10 GB disc. Porturile TCP **8443** (dashboard) și **5443** (agenți) accesibile din rețea |
 | **Stații** | Windows 10 / 11 sau Windows Server 2016+, x64, drepturi de administrator la instalare |
-| **Construirea agentului** | Un PC Windows cu [.NET SDK 10](https://dotnet.microsoft.com/download) (o singură dată, rezultă un MSI) |
+| **Agentul** | Nimic de construit: MSI-ul gata făcut e în [Releases](https://github.com/alex20101992/NetGuard/releases) (construit automat de GitHub Actions). Doar dacă vrei să-l construiești singur: un PC Windows cu [.NET SDK 10](https://dotnet.microsoft.com/download) |
 | **Opțional** | Cheie API [VirusTotal](https://www.virustotal.com/) (verificarea site-urilor, linkurilor, fișierelor), bot Telegram (notificări) |
 
 ## Instalare rapidă
@@ -79,21 +79,29 @@ Configurare manuală (fără script): `cp .env.example .env`, completează valor
 
 ### 2. Agentul pe stații
 
-Pe un PC Windows cu .NET SDK 10:
+Stațiile **nu au nevoie de .NET** și nici de codul sursă: agentul e publicat gata construit (MSI) în
+[Releases](https://github.com/alex20101992/NetGuard/releases), iar un script îl descarcă și îl instalează.
+
+Pe fiecare stație, deschide **PowerShell ca administrator** (Start → scrie „PowerShell” → clic dreapta →
+*Run as administrator*) și rulează **o singură comandă**, cu datele serverului tău:
 
 ```powershell
-.\scripts\build-agent.ps1          # → publish\NetGuardAgent.msi
+[Net.ServicePointManager]::SecurityProtocol='Tls12'; & ([scriptblock]::Create((irm https://github.com/alex20101992/NetGuard/releases/latest/download/install-netguard-agent.ps1))) -ServerUrl https://192.168.1.10:5443 -EnrollmentToken <token> -ServerCaSha256 <amprenta-CA>
 ```
 
-Pe fiecare stație (cmd / PowerShell ca administrator), cu valorile afișate de setup (sau din dashboard → *Integrări → mTLS*
-și *Setări → Token de înrolare*):
+| Parametru | Ce pui | De unde îl iei |
+|---|---|---|
+| `-ServerUrl` | `https://<IP-server>:5443` | IP-ul serverului NetGuard |
+| `-EnrollmentToken` | tokenul de înrolare | `.env` → `ENROLLMENT_TOKEN` sau dashboard → *Setări* |
+| `-ServerCaSha256` | amprenta CA (64 de caractere) | afișată de `setup`, sau dashboard → *Integrări → mTLS* |
 
-```powershell
-msiexec /i NetGuardAgent.msi /qn SERVERURL=https://192.168.1.10:5443 ENROLLMENTTOKEN=<token> SERVERCASHA256=<amprenta CA>
-```
+> `setup.sh` / `setup.ps1` afișează la final **comanda completă, cu valorile deja puse** – doar o copiezi pe stații.
 
-Stația apare în câteva secunde în dashboard, la *Stații*. Distribuire în masă (GPO, Intune), dezinstalare și
-depanare: [docs/INSTALL-AGENT.md](docs/INSTALL-AGENT.md).
+Scriptul verifică legătura cu serverul și amprenta CA (refuză un server fals), descarcă `NetGuardAgent.msi`, îi verifică
+amprenta SHA-256, îl instalează și așteaptă pornirea serviciului. Stația apare în dashboard (*Stații*) în câteva secunde.
+
+Alte variante – stație fără internet (MSI pe stick / partajare), GPO, Intune, verificare fără instalare (`-DryRun`),
+dezinstalare (`-Uninstall`): [docs/INSTALL-AGENT.md](docs/INSTALL-AGENT.md).
 
 ### 3. Extensia pentru Chrome / Edge (opțional)
 
@@ -106,7 +114,8 @@ Instalare, cheie proprie și publicare: [docs/EXTENSION.md](docs/EXTENSION.md).
 |---|---|
 | Stare / jurnal | `docker compose ps` · `docker compose logs -f server` |
 | Oprire / pornire | `docker compose stop` · `docker compose start` |
-| Actualizare | `git pull` apoi `docker compose up -d --build` |
+| Actualizare server | `git pull` apoi `docker compose up -d --build` |
+| Actualizare agent pe o stație | aceeași comandă de instalare (ia ultima versiune din Releases; datele de conectare se păstrează) |
 | Backup bază de date | `docker compose exec -T db pg_dump -U netguard netguard > netguard.sql` |
 | Backup chei (CA, semnare politici) | `docker run --rm -v netguard_keys:/k -v "$PWD":/b alpine tar czf /b/netguard-keys.tgz -C /k .` |
 | Schimbarea IP-ului serverului | `./setup.sh <IP-nou>` (sau `.\setup.ps1 -ServerIp <IP-nou>`), apoi agenții – vezi INSTALL-SERVER |

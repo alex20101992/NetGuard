@@ -36,7 +36,8 @@ powershell -ExecutionPolicy Bypass -File .\setup.ps1            # sau: -ServerIp
 La final scriptul afișează:
 - adresa dashboard-ului: `https://<IP>:8443` (utilizator `admin`, parola din `.env` → `ADMIN_PASSWORD`);
 - adresa agenților: `https://<IP>:5443`;
-- **amprenta CA** (SHA-256) și comanda `msiexec` gata completată pentru stații.
+- **amprenta CA** (SHA-256) și **comanda de instalare a agentului** pe stații, gata completată (o singură linie de
+  PowerShell – vezi [INSTALL-AGENT.md](INSTALL-AGENT.md)).
 
 Rulat din nou, scriptul păstrează `.env` existent (aceleași parole) și doar reconstruiește / repornește.
 `--force` / `-Force` generează un `.env` nou – **doar pentru o instalare nouă** (baza de date existentă păstrează parola
