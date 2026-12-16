@@ -68,6 +68,16 @@ Scriptul de configurare:
 3. construiește imaginea și pornește `netguard-server` + `postgres` (`docker compose up -d --build`);
 4. afișează adresa dashboard-ului, **amprenta CA** și **comanda de instalare a agenților**.
 
+> **Important – deschide porturile pe server.** Stațiile se conectează la serverul NetGuard pe **TCP 5443**, iar
+> dashboard-ul e pe **TCP 8443**. Pe un server Windows, `setup.ps1` rulat ca administrator le deschide singur; manual
+> (PowerShell ca administrator, pe server):
+> ```powershell
+> New-NetFirewallRule -DisplayName "NetGuard agenti 5443" -Direction Inbound -Protocol TCP -LocalPort 5443 -Action Allow -Profile Domain,Private
+> New-NetFirewallRule -DisplayName "NetGuard dashboard 8443" -Direction Inbound -Protocol TCP -LocalPort 8443 -Action Allow -Profile Domain,Private
+> ```
+> Verificare de pe o stație: `Test-NetConnection <IP-server> -Port 5443` → `TcpTestSucceeded : True`.
+> Linux, rețea de tip „Public”, firewall de rețea / antivirus: [docs/INSTALL-SERVER.md](docs/INSTALL-SERVER.md#deschiderea-porturilor-5443-și-8443).
+
 Deschide **`https://<IP-server>:8443`**, autentifică-te cu `admin` și parola din `.env`, apoi:
 - schimbă parola și activează MFA (*Setări*);
 - opțional: cheia VirusTotal (*Verificare linkuri*), Telegram (*Integrări*), pagina de blocare (*Pagina de blocare*).
@@ -128,8 +138,8 @@ Instalare, cheie proprie și publicare: [docs/EXTENSION.md](docs/EXTENSION.md).
 
 | Port | Cine îl folosește |
 |---|---|
-| **8443/TCP** | Dashboard-ul (browserul administratorilor) |
-| **5443/TCP** | Agenții (HTTPS cu certificat de client) – înrolare, telemetrie, politici |
+| **8443/TCP** | Dashboard-ul (browserul administratorilor). Deschis în firewall-ul serverului |
+| **5443/TCP** | Agenții (HTTPS cu certificat de client) – înrolare, telemetrie, politici. **Trebuie deschis în firewall-ul serverului** |
 | 5432/TCP | PostgreSQL – **doar** în rețeaua internă Docker, nu e publicat |
 
 Pe stații, agentul ascultă doar local: 127.78.71.1:80/443 (pagina de blocare), 127.0.0.1:53 (filtrul DNS),

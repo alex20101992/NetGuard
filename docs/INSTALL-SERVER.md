@@ -11,13 +11,67 @@ locală. Agenții de pe stațiile Windows se conectează la **IP-ul real** al ac
   - Windows: [Docker Desktop](https://docs.docker.com/desktop/setup/install/windows-install/), pornit (iconița din bara de sistem).
 - **IP fix**: rezervă adresa în routerul / serverul DHCP (după MAC) sau configurează IP static. Agenții memorează
   adresa serverului; dacă se schimbă, vezi [Schimbarea IP-ului](#schimbarea-ip-ului-serverului).
-- **Firewall**: permite intrarea pe TCP **8443** (dashboard) și **5443** (agenți).
-  - Linux (ufw): `sudo ufw allow 8443/tcp && sudo ufw allow 5443/tcp`
-  - Windows: `setup.ps1` rulat ca administrator creează regulile; manual:
-    `New-NetFirewallRule -DisplayName "NetGuard 8443" -Direction Inbound -Protocol TCP -LocalPort 8443 -Action Allow`
-    (la fel pentru 5443).
+- **Firewall – obligatoriu**: pe calculatorul-server trebuie **deschise porturile TCP 5443 (agenți) și 8443 (dashboard)**,
+  altfel stațiile nu se pot înrola – vezi [Deschiderea porturilor 5443 și 8443](#deschiderea-porturilor-5443-și-8443).
 - **Acces la internet** (recomandat): pentru bazele GeoIP, listele de categorii, threat intelligence și VirusTotal.
   Fără internet, pune `GEOIP_ENABLED`, `CATEGORIES_ENABLED`, `THREATINTEL_ENABLED` pe `false` în `.env`.
+
+## Deschiderea porturilor 5443 și 8443
+
+| Port | Cine se conectează | Ce se întâmplă dacă e închis |
+|---|---|---|
+| **5443/TCP** | **agenții de pe toate stațiile** | stațiile nu se pot înrola și nu trimit nimic; instalarea agentului se oprește cu „Serverul nu raspunde pe <IP>:5443” |
+| **8443/TCP** | browserul administratorilor (dashboard) | dashboard-ul nu se deschide de pe alte calculatoare |
+
+Porturile trebuie deschise **pe calculatorul pe care rulează serverul**, pentru conexiuni **de intrare** din rețeaua
+locală (de la IP-urile stațiilor). Dacă între stații și server există un firewall de rețea / router cu VLAN-uri,
+permite și acolo TCP 5443 (și 8443 pentru administratori) către IP-ul serverului.
+
+### Server Windows (Docker Desktop)
+
+`setup.ps1` rulat **ca administrator** creează singur regulile. Manual, în PowerShell ca administrator:
+
+```powershell
+New-NetFirewallRule -DisplayName "NetGuard agenti 5443"   -Direction Inbound -Protocol TCP -LocalPort 5443 -Action Allow -Profile Domain,Private
+New-NetFirewallRule -DisplayName "NetGuard dashboard 8443" -Direction Inbound -Protocol TCP -LocalPort 8443 -Action Allow -Profile Domain,Private
+```
+
+Regulile de mai sus sunt pentru rețelele de tip **Domeniu / Privat**. Verifică tipul rețelei serverului:
+
+```powershell
+Get-NetConnectionProfile | Select-Object Name, InterfaceAlias, NetworkCategory
+```
+
+Dacă apare **Public**, fie schimbi rețeaua în Privat (recomandat pentru rețeaua internă a organizației):
+`Set-NetConnectionProfile -InterfaceAlias "<numele plăcii, ex. Ethernet>" -NetworkCategory Private`,
+fie creezi regulile cu `-Profile Any`.
+
+Din interfața grafică: *Windows Defender Firewall with Advanced Security → Inbound Rules → New Rule… → Port → TCP,
+Specific local ports: `5443` → Allow the connection → Domain + Private → Nume: „NetGuard agenti 5443”* (la fel pentru 8443).
+
+Un antivirus cu firewall propriu (ESET, Kaspersky, Bitdefender…) are regulile lui: permite și acolo porturile 5443 și 8443.
+
+### Server Linux
+
+Docker publică porturile prin propriile reguli iptables, deci pe Linux ele sunt de obicei deja accesibile (chiar și cu
+`ufw` activ). Dacă serverul are totuși un firewall care le blochează:
+
+```bash
+sudo ufw allow 5443/tcp && sudo ufw allow 8443/tcp                                            # Ubuntu / Debian
+sudo firewall-cmd --permanent --add-port=5443/tcp --add-port=8443/tcp && sudo firewall-cmd --reload   # RHEL / Rocky / Fedora
+```
+
+### Verificare
+
+1. Pe server: `docker compose ps` → la `server` trebuie să apară `0.0.0.0:5443->5443/tcp` și `0.0.0.0:8443->8443/tcp`.
+2. De pe o **stație** din rețea (PowerShell):
+   ```powershell
+   Test-NetConnection <IP-server> -Port 5443      # trebuie: TcpTestSucceeded : True
+   ```
+3. Sau în browserul unei stații: `https://<IP-server>:5443/api/health` → după avertismentul de certificat, `{"status":"ok"}`.
+
+Dacă pe server merge (`Test-NetConnection 127.0.0.1 -Port 5443` → True) dar de pe stație nu, problema e firewall-ul
+serverului sau al rețelei, nu NetGuard.
 
 ## 2. Instalare automată
 

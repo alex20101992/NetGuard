@@ -21,6 +21,19 @@ Le afișează `setup.sh` / `setup.ps1` la finalul instalării serverului (cu tot
 
 Amprenta CA face ca agentul să accepte **doar** serverul tău – un server fals din rețea e refuzat.
 
+> **Înainte de instalare: portul 5443 trebuie să fie deschis pe server.** Agentul comunică cu serverul NetGuard pe
+> **TCP 5443**; dacă portul e blocat în firewall-ul calculatorului-server (sau al rețelei), instalarea se oprește cu
+> „Serverul nu raspunde pe <IP>:5443”. Verifică de pe stație, în PowerShell:
+> ```powershell
+> Test-NetConnection <IP-server> -Port 5443
+> ```
+> Trebuie să apară `TcpTestSucceeded : True`. Dacă e `False`, deschide portul pe server (PowerShell ca administrator):
+> ```powershell
+> New-NetFirewallRule -DisplayName "NetGuard agenti 5443" -Direction Inbound -Protocol TCP -LocalPort 5443 -Action Allow -Profile Domain,Private
+> ```
+> Detalii (rețea „Public”, Linux, firewall de rețea, antivirus):
+> [INSTALL-SERVER.md – Deschiderea porturilor](INSTALL-SERVER.md#deschiderea-porturilor-5443-și-8443).
+
 ## 2. Instalare pe o stație – o singură comandă (recomandat)
 
 1. Pe stație: **Start** → scrie `PowerShell` → clic dreapta pe *Windows PowerShell* → **Run as administrator**.
@@ -102,7 +115,7 @@ Invoke-Command -ComputerName $stații -ScriptBlock {
 
 | Problemă | Ce verifici |
 |---|---|
-| „Serverul nu răspunde” | IP-ul serverului, că rulează (`docker compose ps`), firewall-ul serverului pe 5443; din stație: `Test-NetConnection <IP> -Port 5443` |
+| „Serverul nu răspunde” | **Portul 5443 nu e deschis** în firewall-ul serverului (cel mai des) – vezi caseta de la punctul 1; apoi IP-ul serverului și că rulează (`docker compose ps`). Din stație: `Test-NetConnection <IP-server> -Port 5443` |
 | „Amprenta CA NU corespunde” | Amprenta copiată greșit, serverul a fost reinstalat (CA nouă) sau adresa e a altui server |
 | „Descărcarea a eșuat” | Stația are internet? Depozitul e public și are un Release? Altfel varianta 3 (`-MsiPath`) |
 | `irm : … Соединение было неожиданно закрыто` / *The underlying connection was closed* / *Conexiunea a fost închisă* | Depozitul GitHub e **privat** sau Release-ul nu există încă (GitHub răspunde „Not Found”, iar Windows PowerShell 5.1 îl afișează așa). Fă depozitul public (*Settings → Change visibility*) sau verifică în *Actions* că Release-ul a fost creat; altfel varianta 3 |

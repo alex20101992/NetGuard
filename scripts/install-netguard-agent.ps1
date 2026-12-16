@@ -111,7 +111,10 @@ $tcp = New-Object Net.Sockets.TcpClient
 try {
     $ar = $tcp.BeginConnect($uri.Host, $uri.Port, $null, $null)
     if (-not $ar.AsyncWaitHandle.WaitOne(5000) -or -not $tcp.Connected) {
-        Stop-Install "Serverul nu raspunde pe $($uri.Host):$($uri.Port). Verifica IP-ul, ca serverul ruleaza si firewall-ul serverului (portul $($uri.Port))."
+        Stop-Install ("Serverul nu raspunde pe $($uri.Host):$($uri.Port).`n" +
+            "   Cel mai des: portul $($uri.Port) nu e deschis in firewall-ul CALCULATORULUI-SERVER. Pe server, PowerShell ca administrator:`n" +
+            "     New-NetFirewallRule -DisplayName `"NetGuard agenti $($uri.Port)`" -Direction Inbound -Protocol TCP -LocalPort $($uri.Port) -Action Allow -Profile Domain,Private`n" +
+            "   Verifica si: IP-ul serverului, ca serverul ruleaza (docker compose ps), firewall-ul retelei / antivirusului.")
     }
 } finally { $tcp.Close() }
 Write-Ok "Portul $($uri.Port) e accesibil"

@@ -90,7 +90,14 @@ if ($isAdmin) {
         }
     }
 } else {
-    Write-Host "Nu rulezi ca administrator: deschide manual în firewall porturile TCP $dash și $agentPort." -ForegroundColor Yellow
+    Write-Host "Nu rulezi ca administrator: deschide manual în firewall porturile TCP $dash și $agentPort (vezi docs/INSTALL-SERVER.md)." -ForegroundColor Yellow
+}
+# Regulile sunt pentru rețele Domeniu / Privat: pe o rețea „Public” Windows blochează în continuare porturile
+$publicNets = Get-NetConnectionProfile -ErrorAction SilentlyContinue | Where-Object { $_.NetworkCategory -eq "Public" }
+foreach ($n in $publicNets) {
+    Write-Host "ATENȚIE: rețeaua „$($n.Name)” ($($n.InterfaceAlias)) e de tip Public - Windows blochează porturile $dash și $agentPort pe ea." -ForegroundColor Yellow
+    Write-Host "         Dacă e rețeaua internă a organizației, fă-o Privată (PowerShell ca administrator):" -ForegroundColor Yellow
+    Write-Host "           Set-NetConnectionProfile -InterfaceAlias `"$($n.InterfaceAlias)`" -NetworkCategory Private" -ForegroundColor Yellow
 }
 
 Write-Host "Construiesc și pornesc NetGuard (prima dată durează câteva minute)..."
