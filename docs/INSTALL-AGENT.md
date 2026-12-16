@@ -105,6 +105,7 @@ Invoke-Command -ComputerName $stații -ScriptBlock {
 | „Serverul nu răspunde” | IP-ul serverului, că rulează (`docker compose ps`), firewall-ul serverului pe 5443; din stație: `Test-NetConnection <IP> -Port 5443` |
 | „Amprenta CA NU corespunde” | Amprenta copiată greșit, serverul a fost reinstalat (CA nouă) sau adresa e a altui server |
 | „Descărcarea a eșuat” | Stația are internet? Depozitul e public și are un Release? Altfel varianta 3 (`-MsiPath`) |
+| `irm : … Соединение было неожиданно закрыто` / *The underlying connection was closed* / *Conexiunea a fost închisă* | Depozitul GitHub e **privat** sau Release-ul nu există încă (GitHub răspunde „Not Found”, iar Windows PowerShell 5.1 îl afișează așa). Fă depozitul public (*Settings → Change visibility*) sau verifică în *Actions* că Release-ul a fost creat; altfel varianta 3 |
 | „Ruleaza PowerShell CA ADMINISTRATOR” | Deschide PowerShell cu *Run as administrator* |
 | „irm nu e recunoscut” / eroare TLS | Windows foarte vechi: copiază fișierele și folosește varianta 3 |
 | Stația nu apare în dashboard, serviciul rulează | Tokenul a fost regenerat între timp → reinstalează cu tokenul curent; vezi Event Viewer (sursa NetGuard) |
