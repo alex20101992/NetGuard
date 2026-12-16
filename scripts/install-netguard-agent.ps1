@@ -30,8 +30,17 @@
   .\install-netguard-agent.ps1 -ServerUrl https://192.168.1.10:5443 -EnrollmentToken TOKEN -ServerCaSha256 AMPRENTA -DryRun
 
 .EXAMPLE
-  # Dezinstalare
+  # Ce agent e instalat pe statie si pentru ce server (versiune, server, amprenta CA, identitate)
+  .\install-netguard-agent.ps1 -Status
+
+.EXAMPLE
+  # Dezinstalare completa (inclusiv identitatea statiei; -KeepData pastreaza datele agentului)
   .\install-netguard-agent.ps1 -Uninstall
+
+.NOTES
+  Daca pe statie exista deja un agent configurat pentru ALT server (alta amprenta CA), scriptul il elimina complet
+  (MSI, serviciu, filtre, identitatea din %ProgramData%\NetGuard) inainte de instalare. Daca doar adresa serverului
+  s-a schimbat (aceeasi CA), agentul e actualizat si isi pastreaza identitatea.
 #>
 [CmdletBinding()]
 param(
@@ -47,6 +56,10 @@ param(
     # Versiunea din GitHub Releases (ex. 0.11.1); implicit ultima
     [string] $Version = "",
     [switch] $Uninstall,
+    # Afiseaza agentul instalat (versiune, server, amprenta CA, identitate) si iese
+    [switch] $Status,
+    # La -Uninstall: pastreaza %ProgramData%\NetGuard (identitatea si datele agentului)
+    [switch] $KeepData,
     [switch] $DryRun
 )
 
@@ -65,26 +78,121 @@ function Stop-Install([string] $Text) {
 # ---------------------------------------------------------------------------------------------- verificari statie
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
     [Security.Principal.WindowsBuiltInRole]::Administrator)
-if (-not $isAdmin -and -not $DryRun) { Stop-Install "Ruleaza PowerShell CA ADMINISTRATOR (clic dreapta pe PowerShell -> Run as administrator)." }
-if (-not $isAdmin) { Write-Host "   (DryRun fara drepturi de administrator: doar verificari)" -ForegroundColor Yellow }
+if (-not $isAdmin -and -not $DryRun -and -not $Status) { Stop-Install "Ruleaza PowerShell CA ADMINISTRATOR (clic dreapta pe PowerShell -> Run as administrator)." }
+if (-not $isAdmin) { Write-Host "   (fara drepturi de administrator: doar verificari; configuratia agentului poate fi ilizibila)" -ForegroundColor Yellow }
 if (-not [Environment]::Is64BitOperatingSystem) { Stop-Install "Agentul NetGuard necesita Windows pe 64 de biti." }
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+
+$DataDir = Join-Path $env:ProgramData "NetGuard"
+$RegKey = "HKLM:\SOFTWARE\NetGuard\Agent"
+
+# Test-Path care nu opreste scriptul cand accesul e refuzat (ex. %ProgramData%\NetGuard fara drepturi de administrator)
+function Test-PathSafe([string] $Path) {
+    try { return [bool](Test-Path $Path -ErrorAction Stop) } catch { return $null }
+}
 
 function Get-InstalledAgent {
     $keys = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*", "HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*"
     Get-ItemProperty $keys -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -eq "NetGuard Agent" } | Select-Object -First 1
 }
 
-# ---------------------------------------------------------------------------------------------- dezinstalare
+# Starea agentului de pe statie: instalat prin MSI sau prin script, serviciul, serverul configurat, identitatea
+function Get-AgentState {
+    $msi = Get-InstalledAgent
+    $svc = Get-Service $ServiceName -ErrorAction SilentlyContinue
+    $exe = $null
+    $img = (Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Services\$ServiceName" -ErrorAction SilentlyContinue).ImagePath
+    if ($img) { $exe = if ($img -match '^"([^"]+)"') { $Matches[1] } else { ($img -split '\s+')[0] } }
+    $url = $null; $ca = $null; $source = $null
+    $reg = Get-ItemProperty $RegKey -ErrorAction SilentlyContinue
+    if ($reg -and $reg.ServerUrl) { $url = $reg.ServerUrl; $ca = $reg.ServerCaSha256; $source = "registry $RegKey" }
+    elseif ($exe -and -not $msi) {
+        # Doar la instalarea fara MSI: configuratia MSI e in registry (appsettings.json are valorile implicite)
+        $json = Join-Path (Split-Path $exe) "appsettings.json"
+        if (Test-PathSafe $json) {
+            try { $j = Get-Content $json -Raw | ConvertFrom-Json; $url = $j.NetGuard.ServerUrl; $ca = $j.NetGuard.ServerCaSha256; $source = $json } catch { }
+        }
+    }
+    $idFile = Join-Path $DataDir "identity.json"
+    $hasId = Test-PathSafe $idFile   # $null = nu se poate verifica (fara drepturi de administrator)
+    $agentId = $null
+    if ($hasId) { try { $agentId = (Get-Content $idFile -Raw -ErrorAction Stop | ConvertFrom-Json).AgentId } catch { $agentId = "(fisier ilizibil)" } }
+    $ver = $null
+    if ($msi) { $ver = $msi.DisplayVersion } elseif ($exe -and (Test-PathSafe $exe)) { $ver = (Get-Item $exe).VersionInfo.ProductVersion }
+    [pscustomobject]@{
+        Installed = [bool]($msi -or $svc)
+        ViaMsi = [bool]$msi
+        ProductCode = if ($msi) { $msi.PSChildName } else { $null }
+        Version = $ver
+        Service = if ($svc) { [string]$svc.Status } else { "lipseste" }
+        Exe = $exe
+        ServerUrl = $url
+        ServerCaSha256 = if ($ca) { ($ca -replace '[\s:-]', '').ToUpperInvariant() } else { $null }
+        ConfigSource = $source
+        HasIdentity = [bool]$hasId
+        IdentityUnknown = ($null -eq $hasId)
+        AgentId = $agentId
+    }
+}
+
+function Show-AgentState($S) {
+    if (-not $S.Installed -and -not $S.HasIdentity) { Write-Host "   NetGuard Agent NU este instalat pe $env:COMPUTERNAME."; return }
+    $how = if ($S.ViaMsi) { "MSI" } elseif ($S.Installed) { "script (fara MSI)" } else { "doar date ramase" }
+    Write-Host ("   Instalat prin:   {0}" -f $how)
+    Write-Host ("   Versiune:        {0}" -f $(if ($S.Version) { $S.Version } else { "-" }))
+    Write-Host ("   Serviciu:        {0}" -f $S.Service)
+    Write-Host ("   Server:          {0}" -f $(if ($S.ServerUrl) { $S.ServerUrl } else { "- (configuratie ilizibila: ruleaza ca administrator)" }))
+    Write-Host ("   Amprenta CA:     {0}" -f $(if ($S.ServerCaSha256) { $S.ServerCaSha256 } else { "-" }))
+    $idText = if ($S.IdentityUnknown) { "necunoscut (ruleaza ca administrator)" } elseif ($S.HasIdentity) { "da, ID agent $($S.AgentId) ($DataDir)" } else { "nu (agentul nu s-a inrolat inca)" }
+    Write-Host ("   Identitate:      {0}" -f $idText)
+    if ($S.ConfigSource) { Write-Host ("   Configuratia din: {0}" -f $S.ConfigSource) }
+}
+
+# Elimina agentul existent. -KeepIdentity: pastreaza %ProgramData%\NetGuard (acelasi server, doar reinstalare)
+function Remove-Agent($S, [bool] $KeepIdentity) {
+    if ($S.ViaMsi) {
+        $p = Start-Process msiexec.exe -ArgumentList "/x", $S.ProductCode, "/qn", "/norestart" -Wait -PassThru
+        if ($p.ExitCode -notin 0, 1605, 3010) { Stop-Install "Dezinstalarea agentului existent a esuat (msiexec /x, cod $($p.ExitCode))." }
+        Write-Ok "Agentul instalat prin MSI a fost dezinstalat (filtre, filtru DNS, politici eliminate)"
+    } elseif ($S.Installed) {
+        # Instalare fara MSI (scripts\install-agent.ps1): curatenia o face agentul insusi, ca SYSTEM
+        Stop-Service $ServiceName -Force -ErrorAction SilentlyContinue
+        if ($S.Exe -and (Test-Path $S.Exe)) {
+            $task = "NetGuardCleanup"
+            Register-ScheduledTask -TaskName $task -Action (New-ScheduledTaskAction -Execute $S.Exe -Argument "--cleanup") -User "SYSTEM" -RunLevel Highest -Force | Out-Null
+            Start-ScheduledTask -TaskName $task
+            $deadline = (Get-Date).AddSeconds(60)
+            do { Start-Sleep 1 } while ((Get-ScheduledTask -TaskName $task).State -eq "Running" -and (Get-Date) -lt $deadline)
+            Unregister-ScheduledTask -TaskName $task -Confirm:$false
+        }
+        sc.exe delete $ServiceName | Out-Null
+        if ($S.Exe -and $S.Exe -match 'NetGuard') { Remove-Item (Split-Path $S.Exe) -Recurse -Force -ErrorAction SilentlyContinue }
+        Write-Ok "Agentul instalat fara MSI a fost eliminat (serviciu, filtre, fisiere)"
+    }
+    if (-not $KeepIdentity -and (Test-Path $DataDir)) {
+        # Identitatea, certificatul, CA fixata si cozile; carantina (fisiere periculoase izolate) ramane
+        Get-ChildItem $DataDir -Force | Where-Object { $_.Name -ne "quarantine" } | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+        if (Test-Path (Join-Path $DataDir "identity.json")) { Write-Host "   Atentie: identitatea veche nu a putut fi stearsa din $DataDir" -ForegroundColor Yellow }
+        else { Write-Ok "Identitatea veche a statiei a fost stearsa ($DataDir)" }
+    }
+    if (-not $KeepIdentity) { Remove-Item $RegKey -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
+# ---------------------------------------------------------------------------------------------- stare / dezinstalare
+if ($Status) {
+    Write-Step "Agentul NetGuard pe $env:COMPUTERNAME"
+    Show-AgentState (Get-AgentState)
+    return
+}
 if ($Uninstall) {
-    $app = Get-InstalledAgent
-    if (-not $app) { Write-Host "NetGuard Agent nu este instalat (prin MSI) pe aceasta statie."; return }
-    Write-Step "Dezinstalez NetGuard Agent $($app.DisplayVersion)"
-    if ($DryRun) { Write-Host "   (DryRun) msiexec /x $($app.PSChildName) /qn"; return }
-    $p = Start-Process msiexec.exe -ArgumentList "/x", $app.PSChildName, "/qn", "/norestart" -Wait -PassThru
-    if ($p.ExitCode -notin 0, 3010) { Stop-Install "msiexec /x a terminat cu codul $($p.ExitCode)." }
-    Write-Ok "Agentul a fost dezinstalat (filtrele, filtrul DNS si politicile lui au fost eliminate)."
-    Write-Host "   In dashboard poti revoca statia: Statii -> statia -> Revoca."
+    $state = Get-AgentState
+    Write-Step "Agentul NetGuard pe $env:COMPUTERNAME"
+    Show-AgentState $state
+    if (-not $state.Installed -and -not $state.HasIdentity) { return }
+    Write-Step "Dezinstalez agentul$(if ($KeepData) { ' (datele raman)' } else { ' complet' })"
+    if ($DryRun) { Write-Host "   (DryRun) nimic nu a fost sters"; return }
+    Remove-Agent $state ([bool]$KeepData)
+    Write-Host "`nNetGuard Agent a fost eliminat de pe $env:COMPUTERNAME. In dashboard poti revoca statia: Statii -> statia -> Revoca." -ForegroundColor Green
     return
 }
 
@@ -159,6 +267,33 @@ if ($actual -ne $ServerCaSha256) {
     Stop-Install "Amprenta CA NU corespunde serverului! Asteptat: $ServerCaSha256, serverul are: $actual. Verifica amprenta in dashboard (Integrari -> mTLS) - sau adresa e a altui server."
 }
 Write-Ok "Serverul este cel asteptat (amprenta CA corespunde)"
+
+# ---------------------------------------------------------------------------------------------- agent existent
+$state = Get-AgentState
+$removeOld = $false; $keepId = $true
+if ($state.Installed -or $state.HasIdentity) {
+    Write-Step "Pe statie exista deja un agent NetGuard"
+    Show-AgentState $state
+    $sameCa = $state.ServerCaSha256 -and ($state.ServerCaSha256 -eq $ServerCaSha256)
+    $sameUrl = $state.ServerUrl -and ($state.ServerUrl.TrimEnd("/") -ieq $ServerUrl)
+    if (-not $sameCa) {
+        # Alt server (alta CA) sau configuratie necunoscuta: identitatea veche fixeaza CA veche -> eliminare completa
+        $why = if ($state.ServerCaSha256) { "e configurat pentru ALT server (alta amprenta CA)" } else { "are o configuratie necunoscuta / ilizibila" }
+        Write-Host "   Agentul existent $why -> il elimin complet si instalez agentul nou." -ForegroundColor Yellow
+        $removeOld = $true; $keepId = $false
+    } elseif (-not $state.ViaMsi -and $state.Installed) {
+        Write-Host "   Acelasi server, dar instalat fara MSI -> il inlocuiesc cu MSI-ul (identitatea se pastreaza)." -ForegroundColor Yellow
+        $removeOld = $true; $keepId = $true
+    } elseif (-not $sameUrl) {
+        Write-Host "   Acelasi server (aceeasi CA), adresa noua $ServerUrl -> actualizez configuratia (identitatea se pastreaza)." -ForegroundColor Yellow
+    } else {
+        Write-Host "   Acelasi server -> actualizez / reinstalez agentul (identitatea se pastreaza)."
+    }
+    if ($removeOld) {
+        if ($DryRun) { Write-Host "   (DryRun) agentul existent NU a fost eliminat" }
+        else { Write-Step "Elimin agentul existent"; Remove-Agent $state $keepId }
+    }
+}
 
 # ---------------------------------------------------------------------------------------------- MSI
 $work = Join-Path $env:TEMP "NetGuardInstall"

@@ -62,7 +62,8 @@ Opțiuni utile (se adaugă la sfârșitul comenzii):
 | `-Version 0.11.1` | instalează o anumită versiune, nu ultima |
 | `-MsiPath C:\Kit\NetGuardAgent.msi` | folosește un MSI local, nu îl descarcă |
 | `-MsiUrl http://server/NetGuardAgent.msi` | descarcă MSI-ul din altă parte (ex. o partajare web internă) |
-| `-Uninstall` | dezinstalează agentul |
+| `-Status` | arată agentul deja instalat: versiunea, serviciul, serverul și amprenta CA pentru care e configurat, identitatea |
+| `-Uninstall` | dezinstalează complet agentul (inclusiv identitatea stației); cu `-KeepData` păstrează datele |
 
 > Descărcarea de pe GitHub funcționează doar dacă depozitul e **public**. Pentru un depozit privat sau stații fără
 > internet, folosește varianta 3.
@@ -79,6 +80,54 @@ Invoke-Command -ComputerName $stații -ScriptBlock {
         -ServerUrl https://192.168.1.10:5443 -EnrollmentToken <token> -ServerCaSha256 <amprenta-CA>
 }
 ```
+
+### Stația are deja un agent (de exemplu, configurat pentru alt server)
+
+**Cum vezi ce e instalat** (PowerShell ca administrator pe stație):
+
+```powershell
+& ([scriptblock]::Create((irm https://github.com/alex20101992/NetGuard/releases/latest/download/install-netguard-agent.ps1))) -Status
+```
+
+Rezultat (exemplu):
+```
+>> Agentul NetGuard pe PC-BIROU-01
+   Instalat prin:   MSI
+   Versiune:        0.11.1
+   Serviciu:        Running
+   Server:          https://192.168.5.20:5443
+   Amprenta CA:     7A3F…E91C
+   Identitate:      da, ID agent 3f2c…  (C:\ProgramData\NetGuard)
+```
+
+Compară **Amprenta CA** cu cea a serverului tău (dashboard → *Integrări → mTLS*). Fără script, aceleași informații:
+
+```powershell
+Get-Service NetGuardAgent
+Get-ItemProperty HKLM:\SOFTWARE\NetGuard\Agent | Select-Object ServerUrl, ServerCaSha256
+Get-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object DisplayName -eq "NetGuard Agent" | Select-Object DisplayVersion, PSChildName
+```
+
+**Ce face comanda de instalare când găsește un agent existent** – nu trebuie să-l elimini manual:
+
+| Situație | Ce face scriptul |
+|---|---|
+| Agent configurat pentru **alt server** (altă amprentă CA) sau cu configurație necunoscută | îl **elimină complet** (MSI, serviciu, filtre, filtru DNS, **identitatea veche** din `%ProgramData%\NetGuard`), apoi instalează agentul nou, care se înrolează la serverul tău |
+| Același server, adresă nouă (ex. serverul și-a schimbat IP-ul) | actualizează adresa; identitatea și certificatul stației se păstrează |
+| Același server, instalat fără MSI (cu `install-agent.ps1`) | înlocuiește instalarea cu MSI-ul, păstrând identitatea |
+| Același server și aceeași adresă | actualizează / reinstalează agentul |
+
+De ce contează identitatea: agentul înrolat la un server **reține CA-ul acelui server** (protecție anti-MITM). Un agent
+reinstalat peste identitatea veche ar refuza serverul nou – de aceea, la schimbarea serverului, identitatea e ștearsă.
+Carantina (`%ProgramData%\NetGuard\quarantine`) nu e ștearsă. Cu `-DryRun` vezi ce s-ar face, fără să se schimbe nimic.
+
+**Eliminare manuală** (fără script), PowerShell ca administrator:
+```powershell
+$app = Get-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object DisplayName -eq "NetGuard Agent"
+if ($app) { Start-Process msiexec.exe -ArgumentList "/x", $app.PSChildName, "/qn" -Wait }
+Get-ChildItem "$env:ProgramData\NetGuard" -Force -ErrorAction SilentlyContinue | Where-Object Name -ne "quarantine" | Remove-Item -Recurse -Force
+```
+În dashboard-ul serverului vechi, stația se poate apoi **revoca** (*Stații → stația → Revocă*).
 
 ## 3. Stație fără internet (MSI pe stick sau partajare)
 
@@ -140,7 +189,10 @@ conectare, identitatea și certificatul stației se păstrează. (Cu `msiexec /i
 ```powershell
 & ([scriptblock]::Create((irm https://github.com/alex20101992/NetGuard/releases/latest/download/install-netguard-agent.ps1))) -Uninstall
 ```
-sau `msiexec /x NetGuardAgent.msi /qn`, sau *Setări Windows → Aplicații → NetGuard Agent → Dezinstalare*.
+Elimină complet agentul, inclusiv identitatea stației din `%ProgramData%\NetGuard` (carantina rămâne); cu `-KeepData`
+datele rămân. Alternativ: `msiexec /x NetGuardAgent.msi /qn` sau *Setări Windows → Aplicații → NetGuard Agent →
+Dezinstalare* – acestea **nu** șterg identitatea (`%ProgramData%\NetGuard`); șterge-o manual dacă stația va fi înrolată la
+alt server.
 Dezinstalarea oprește serviciul și elimină tot ce a configurat agentul (filtre WFP, filtrul DNS, regulile de blocare a
 programelor, politicile de browser). În dashboard, stația se poate apoi **revoca** (*Stații → stația → Revocă*).
 
