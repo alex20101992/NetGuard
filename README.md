@@ -35,6 +35,21 @@ calculator, un server central (Docker + PostgreSQL) și un dashboard web de admi
 
 Lista completă: [docs/FEATURES.md](docs/FEATURES.md).
 
+## Capturi de ecran
+
+![Privire de ansamblu: stații, conexiuni, alerte, blocări pe categorii, top aplicații, destinații, porturi, țări](docs/screenshots/01-ansamblu.png)
+
+| | |
+|---|---|
+| **Pagina de blocare** afișată utilizatorului (personalizabilă: organizație, logo, contact) | **Site-uri (DNS)**: ce domenii accesează stațiile, cu aplicația și motivul blocării |
+| [![Pagina de blocare](docs/screenshots/02-pagina-de-blocare.png)](docs/screenshots/02-pagina-de-blocare.png) | [![Site-uri DNS](docs/screenshots/06-site-uri-dns.png)](docs/screenshots/06-site-uri-dns.png) |
+| **Manager de activități** live: procese, CPU, memorie, acțiuni pe procese | **Procese și terminale**: CMD, PowerShell, scripturi permise / interzise, istoricul pornirilor |
+| [![Manager de activități](docs/screenshots/05-manager-de-activitati.png)](docs/screenshots/05-manager-de-activitati.png) | [![Procese și terminale](docs/screenshots/04-procese-si-terminale.png)](docs/screenshots/04-procese-si-terminale.png) |
+| **Execuție interzisă în dosare** (Descărcări, USB, Temp…), cu impactul fiecărei reguli | **Categorii de site-uri**: liste publice actualizate zilnic (reclame, malware, phishing, adulți…) |
+| [![Execuție interzisă](docs/screenshots/03-executie-interzisa.png)](docs/screenshots/03-executie-interzisa.png) | [![Categorii de site-uri](docs/screenshots/07-categorii-de-site-uri.png)](docs/screenshots/07-categorii-de-site-uri.png) |
+| **Grupuri de stații**: regulile se aplică pe grup, pe o stație sau global | |
+| [![Grupuri](docs/screenshots/08-grupuri.png)](docs/screenshots/08-grupuri.png) | |
+
 ## Cerințe
 
 | Componentă | Cerințe |
